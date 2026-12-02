@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MOMENTUM | AOI Visualization</title>
+<link rel="stylesheet" href="./viewer/style.css">
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+<script type="module" src="./viewer/main.mjs"></script>
+</head>
+<body>
+<header><h1>MOMENTUM <span>| AOI Visualization</span></h1></header>
+<main>
+  <aside aria-labelledby="legend-title">
+    <h2 id="legend-title">신발 관심 영역</h2>
+    <div id="legend"></div>
+    <button id="all" type="button" aria-pressed="true" disabled>전체 보기</button>
+  </aside>
+  <section id="model" aria-label="운동화 3D 모델">
+    <div class="toolbar"><button id="reset" type="button" disabled>카메라 초기화</button></div>
+    <div id="loading">
+      <p id="status" role="status">모델을 준비하고 있습니다.</p>
+      <progress aria-label="모델 다운로드"></progress>
+    </div>
+    <p class="hint">드래그하여 회전 · 휠 또는 두 손가락으로 확대·축소</p>
+  </section>
+</main>
+</body>
+</html>

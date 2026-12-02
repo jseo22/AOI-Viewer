@@ -1,0 +1,36 @@
+name: Deploy AOI Viewer
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          lfs: true
+      - uses: actions/configure-pages@v5
+      - name: Verify and stage viewer
+        run: |
+          echo '7cc35a74c54003ede0c59baeddc65c3a0caf6d1e5d6b52e8e1e4c0cc974714cf  assets/shoe_main_colored.ply' | sha256sum -c -
+          mkdir -p _site/assets
+          cp viewer.html _site/viewer.html
+          cp viewer.html _site/index.html
+          cp -r viewer _site/
+          cp assets/shoe_main_colored.ply _site/assets/
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+      - uses: actions/deploy-pages@v4
+        id: publish
