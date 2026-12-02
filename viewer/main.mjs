@@ -1,4 +1,4 @@
-import { downloadModel, readHeader, readAnnotations } from './model.mjs';
+import { downloadModel, readHeader, readAnnotations, verifySidecar } from './model.mjs';
 
 const modelUrl = new URL('../assets/shoe_main_colored.ply', import.meta.url);
 const jsonUrl = new URL('../assets/shoe_main_colored_aoi.json', import.meta.url);
@@ -38,7 +38,7 @@ function wireLegend(entries, viewer) {
       if (event.pointerType !== 'touch') { preview = id; update(); }
     });
     button.addEventListener('pointerleave', () => { preview = 0; update(); });
-    button.onclick = () => { selected = id; preview = 0; update(); viewer.focus(id); };
+    button.onclick = () => { selected = selected === id ? 0 : id; preview = 0; update(); viewer.focus(selected); };
     buttons.set(id,button);
     legend.append(button);
   }
@@ -60,7 +60,12 @@ async function start() {
   progress.removeAttribute('value');
   const ply = readHeader(buffer);
   const annotations = await readAnnotations(ply,loadSidecar);
-  const viewer = createViewer(model,ply,annotations);
+  status.textContent='설문 원본 색상을 준비하고 있습니다.';
+  const metadata=await fetch(new URL('../assets/survey-original-colors.json',import.meta.url)).then(r=>{if(!r.ok)throw new Error('원본 색상 정보 로드 실패');return r.json();});
+  await verifySidecar(ply,metadata);
+  const originalColors=await fetch(new URL('../assets/survey-original-colors.rgb',import.meta.url)).then(r=>{if(!r.ok)throw new Error('원본 색상 로드 실패');return r.arrayBuffer();});
+  if(originalColors.byteLength!==ply.count*3)throw new Error('원본 색상 개수 불일치');
+  const viewer = createViewer(model,ply,annotations,new Uint8Array(originalColors));
   wireLegend(annotations.entries,viewer);
   document.querySelector('#loading').hidden = true;
   all.disabled = reset.disabled = false;

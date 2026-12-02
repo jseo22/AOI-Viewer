@@ -12,9 +12,10 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
       varying vec2 gaussianUV;
       varying vec4 splatColor;
       varying float aoiId;
+      varying float originalIndex;
       vec4 loadPixel(float address){return texture2D(splats,(vec2(mod(address,texWidth),floor(address/texWidth))+0.5)/vec2(texWidth,ceil(float(SPLAT_COUNT)*4.0/texWidth)));}
       void main(){
-        float base=gaussianIndex*4.0;
+        originalIndex=gaussianIndex;float base=gaussianIndex*4.0;
         vec4 centerOpacity=loadPixel(base), c0=loadPixel(base+1.0),c1=loadPixel(base+2.0),color=loadPixel(base+3.0);
         vec4 viewCenter=modelViewMatrix*vec4(centerOpacity.xyz,1.0);
         vec4 clipCenter=projectionMatrix*viewCenter;
@@ -37,6 +38,9 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 const splatFragmentShader = `
   precision highp float;
   uniform float activeId;
+  uniform sampler2D originalColors;
+  uniform vec2 originalSize;
+  varying float originalIndex;
   varying vec2 gaussianUV;
   varying vec4 splatColor;
   varying float aoiId;
@@ -44,12 +48,13 @@ const splatFragmentShader = `
     float r2 = dot(gaussianUV, gaussianUV);
     if (r2 > 9.0) discard;
     float alpha = min(0.99, splatColor.a * exp(-0.5*r2));
-    if (activeId > 0.0 && activeId != aoiId) alpha *= 0.15;
+    vec3 rgb=splatColor.rgb;
+    if(activeId>0.0 && activeId!=aoiId)rgb=texture2D(originalColors,(vec2(mod(originalIndex,originalSize.x),floor(originalIndex/originalSize.x))+.5)/originalSize).rgb;
     if (alpha < 0.00392) discard;
-    gl_FragColor = vec4(splatColor.rgb, alpha);
+    gl_FragColor = vec4(rgb, alpha);
   }`;
 
-export function createViewer(host, ply, {entries, labels}) {
+export function createViewer(host, ply, {entries, labels}, originalColors) {
   const {count, stride, fields, view} = ply;
   const renderer = new THREE.WebGLRenderer({antialias:false});
   if (!renderer.capabilities.isWebGL2) throw new Error('WebGL2 지원 브라우저가 필요합니다.');
@@ -58,7 +63,7 @@ export function createViewer(host, ply, {entries, labels}) {
   if (Math.max(width,height) > renderer.capabilities.maxTextureSize) throw new Error('모델이 GPU 텍스처 크기 한도를 초과합니다.');
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x151e2c);
-  const camera = new THREE.PerspectiveCamera(55, 1, .01, 1000);
+  const camera = new THREE.PerspectiveCamera(48, 1, .01, 500);
   camera.up.set(0,-1,0);
   const data = new Float32Array(width * height * 4);
   const keys = ['x','y','z','opacity','scale_0','scale_1','scale_2','rot_0','rot_1','rot_2','rot_3','f_dc_0','f_dc_1','f_dc_2'];
@@ -96,7 +101,10 @@ export function createViewer(host, ply, {entries, labels}) {
   const order = new THREE.InstancedBufferAttribute(ids,1).setUsage(THREE.DynamicDrawUsage);
   geometry.setAttribute('gaussianIndex',order);
   geometry.instanceCount = count;
-  const uniforms = {splats:{value:texture},texWidth:{value:width},viewport:{value:new THREE.Vector2()},activeId:{value:0}};
+  const originalHeight=Math.ceil(count/width),originalData=new Uint8Array(width*originalHeight*4);
+  for(let i=0;i<count;i++){originalData.set(originalColors.subarray(i*3,i*3+3),i*4);originalData[i*4+3]=255;}
+  const originalTexture=new THREE.DataTexture(originalData,width,originalHeight,THREE.RGBAFormat,THREE.UnsignedByteType);originalTexture.needsUpdate=true;
+  const uniforms = {originalColors:{value:originalTexture},originalSize:{value:new THREE.Vector2(width,originalHeight)},splats:{value:texture},texWidth:{value:width},viewport:{value:new THREE.Vector2()},activeId:{value:0}};
   const material = new THREE.ShaderMaterial({
     defines:{SPLAT_COUNT:count}, uniforms, vertexShader:splatVertexShader, fragmentShader:splatFragmentShader,
     transparent:true, depthTest:true, depthWrite:false, side:THREE.DoubleSide, toneMapped:false
@@ -110,11 +118,11 @@ export function createViewer(host, ply, {entries, labels}) {
   const size = bounds.getSize(new THREE.Vector3()).length() || 1;
   camera.near = size / 10000;
   camera.far = size * 100;
-  controls.minDistance = size / 100;
-  controls.maxDistance = size * 20;
+  controls.minDistance = Math.max(.15,size*1.8*.18);
+  controls.maxDistance = Math.max(10,size*1.8*5);
 
   const samples=[];
-  const sampleStep=Math.max(1,Math.ceil(count/12000));
+  const sampleStep=1;
   for(let i=0;i<count;i+=sampleStep)samples.push({xyz:Array.from(data.slice(i*16,i*16+3)),id:labels[i],opacity:data[i*16+3]});
   let focusTargets;
   let transition=null;
@@ -122,11 +130,7 @@ export function createViewer(host, ply, {entries, labels}) {
   function focus(id) {
     if(!focusTargets)focusTargets=buildFocusTargets(samples,center.toArray(),size);
     const view=focusTargets.get(id);if(!view)return;
-    const target=new THREE.Vector3(...view.target);
-    const vertical=THREE.MathUtils.degToRad(camera.fov)/2;
-    const halfFov=Math.min(vertical,Math.atan(Math.tan(vertical)*camera.aspect));
-    const distance=Math.max(size*.45,view.radius*1.25/Math.sin(halfFov));
-    const position=target.clone().addScaledVector(new THREE.Vector3(...view.direction),Math.min(distance,controls.maxDistance));
+    const target=new THREE.Vector3(...view.target),position=new THREE.Vector3(...view.position);
     if(reduceMotion){transition=null;controls.target.copy(target);camera.position.copy(position);controls.update();}
     else transition={start:performance.now(),position:camera.position.clone(),target:controls.target.clone(),endPosition:position,endTarget:target};
     draw();
@@ -139,7 +143,7 @@ export function createViewer(host, ply, {entries, labels}) {
   function render(now) {
     frame = 0;
     if(transition){
-      const t=Math.min(1,Math.max(0,(now-transition.start)/650)),ease=t*t*(3-2*t);
+      const t=Math.min(1,Math.max(0,(now-transition.start)/500)),ease=t*t*(3-2*t);
       camera.position.lerpVectors(transition.position,transition.endPosition,ease);
       controls.target.lerpVectors(transition.target,transition.endTarget,ease);
       controls.update();orderDirty=true;
@@ -171,9 +175,9 @@ export function createViewer(host, ply, {entries, labels}) {
   }
   function reset() {
     transition=null;
-    const distance = size * Math.max(1.1, 1.15/camera.aspect);
-    controls.target.copy(center);
-    camera.position.set(center.x-distance,center.y-distance*.16,center.z);
+    const distance=size*1.8;
+    controls.target.copy(center);camera.position.set(center.x,center.y-distance,center.z);
+    camera.zoom=1;camera.updateProjectionMatrix();
     controls.update();
     lastSort = -Infinity;
     orderDirty = true;

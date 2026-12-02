@@ -141,7 +141,7 @@ async function sha256(bytes) {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,'0')).join('');
 }
 
-async function verifySidecar(ply, data) {
+export async function verifySidecar(ply, data) {
   if (data?.schema !== 'gaussian-aoi-v1' || data.vertexCount !== ply.count) throw new Error('AOI JSON 형식 또는 점 개수가 일치하지 않습니다.');
   if (data.sha256 && data.sha256 === await sha256(ply.buffer)) return;
   if (data.geometrySha256) {
@@ -202,3 +202,4 @@ export async function downloadModel(url, progress) {
   }
   return bytes.buffer;
 }
+
