@@ -24,7 +24,7 @@ function wireLegend(entries, viewer) {
     viewer.highlight(preview || selected);
   }
   buttons.set(0,all);
-  all.onclick = () => { preview = selected = 0; update(); };
+  all.onclick = () => { preview = selected = 0; update(); viewer.reset(); };
   const legend = document.querySelector('#legend');
   for (const {id,name,color} of entries) {
     const button = document.createElement('button');
@@ -38,7 +38,7 @@ function wireLegend(entries, viewer) {
       if (event.pointerType !== 'touch') { preview = id; update(); }
     });
     button.addEventListener('pointerleave', () => { preview = 0; update(); });
-    button.onclick = () => { selected = id; preview = 0; update(); };
+    button.onclick = () => { selected = id; preview = 0; update(); viewer.focus(id); };
     buttons.set(id,button);
     legend.append(button);
   }
@@ -77,3 +77,4 @@ start().catch(error => {
   status.textContent = '모델을 열 수 없습니다. ' + error.message;
   progress.hidden = true;
 });
+

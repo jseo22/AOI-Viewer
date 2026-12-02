@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildFocusTargets } from './focus.mjs';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 // Covariance projection and depth-sorted instanced quads adapted from index.html.
@@ -112,12 +113,38 @@ export function createViewer(host, ply, {entries, labels}) {
   controls.minDistance = size / 100;
   controls.maxDistance = size * 20;
 
+  const samples=[];
+  const sampleStep=Math.max(1,Math.ceil(count/12000));
+  for(let i=0;i<count;i+=sampleStep)samples.push({xyz:Array.from(data.slice(i*16,i*16+3)),id:labels[i],opacity:data[i*16+3]});
+  let focusTargets;
+  let transition=null;
+  const reduceMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  function focus(id) {
+    if(!focusTargets)focusTargets=buildFocusTargets(samples,center.toArray(),size);
+    const view=focusTargets.get(id);if(!view)return;
+    const target=new THREE.Vector3(...view.target);
+    const vertical=THREE.MathUtils.degToRad(camera.fov)/2;
+    const halfFov=Math.min(vertical,Math.atan(Math.tan(vertical)*camera.aspect));
+    const distance=Math.max(size*.45,view.radius*1.25/Math.sin(halfFov));
+    const position=target.clone().addScaledVector(new THREE.Vector3(...view.direction),Math.min(distance,controls.maxDistance));
+    if(reduceMotion){transition=null;controls.target.copy(target);camera.position.copy(position);controls.update();}
+    else transition={start:performance.now(),position:camera.position.clone(),target:controls.target.clone(),endPosition:position,endTarget:target};
+    draw();
+  }
+  controls.addEventListener('start',()=>{transition=null;});
   let frame = 0;
   let orderDirty = true;
   let lastSort = -Infinity;
   let sortTimer;
   function render(now) {
     frame = 0;
+    if(transition){
+      const t=Math.min(1,Math.max(0,(now-transition.start)/650)),ease=t*t*(3-2*t);
+      camera.position.lerpVectors(transition.position,transition.endPosition,ease);
+      controls.target.lerpVectors(transition.target,transition.endTarget,ease);
+      controls.update();orderDirty=true;
+      if(t===1)transition=null;
+    }
     if (orderDirty && now - lastSort >= 100) {
       camera.updateMatrixWorld();
       const m = camera.matrixWorldInverse.elements;
@@ -129,6 +156,7 @@ export function createViewer(host, ply, {entries, labels}) {
     }
     if (orderDirty && !sortTimer) sortTimer = setTimeout(() => {sortTimer = null; draw();}, 100);
     renderer.render(scene,camera);
+    if(transition)draw();
   }
   function draw() { if (!frame) frame = requestAnimationFrame(render); }
   controls.addEventListener('change', () => { orderDirty = true; draw(); });
@@ -142,6 +170,7 @@ export function createViewer(host, ply, {entries, labels}) {
     draw();
   }
   function reset() {
+    transition=null;
     const distance = size * Math.max(1.1, 1.15/camera.aspect);
     controls.target.copy(center);
     camera.position.set(center.x-distance,center.y-distance*.16,center.z);
@@ -153,5 +182,6 @@ export function createViewer(host, ply, {entries, labels}) {
   new ResizeObserver(resize).observe(host);
   resize();
   reset();
-  return {reset, highlight(id) { uniforms.activeId.value = id; draw(); }};
+  return {reset, focus, highlight(id) { uniforms.activeId.value = id; draw(); }};
 }
+
